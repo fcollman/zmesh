@@ -68,6 +68,32 @@ with open('10001001:0', 'wb') as f:
   f.write(mesh.to_precomputed())
 ```
 
+### TetGen-based Surface Improvement
+
+zmesh can optionally push each surface through [TetGen](https://wias-berlin.de/software/tetgen/) for additional smoothing and mesh improvement. Install the optional dependency via:
+
+```bash
+pip install zmesh[tetgen]
+```
+
+Then request TetGen smoothing without changing the multi-label workflow:
+
+```python
+from zmesh import Mesher, TetgenOptions
+
+mesher = Mesher((4, 4, 40))
+mesher.mesh(labels)
+
+# Use TetGen's default quality pass.
+mesh = mesher.get(1, tetgen_improve=True)
+
+# Or fine tune the improvement pipeline.
+tet_opts = TetgenOptions(minratio=1.05, mindihedral=12.5, smooth_maxiter=25)
+mesh = mesher.get(1, tetgen_improve=tet_opts, normals=True)
+```
+
+You can also pass a raw TetGen `switches` string (for example `'pq1.05/15Y'`) or a mapping of keyword arguments directly to `tetrahedralize()` via the same `tetgen_improve` parameter.
+
 Note: As of the latest version, `mesher.get_mesh` has been deprecated in favor of `mesher.get` which fixes a long standing bug where you needed to transpose your data in order to get a mesh in the correct orientation.
 
 ## Installation 

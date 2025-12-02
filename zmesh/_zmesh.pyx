@@ -2,7 +2,7 @@
 # distutils: language = c++
 import cython
 
-from typing import List, Tuple, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from libc.stdint cimport uint64_t, uint32_t, uint16_t, uint8_t
 from libcpp.vector cimport vector
@@ -15,6 +15,7 @@ import sys
 cimport numpy as cnp
 import numpy as np
 from zmesh.mesh import Mesh
+from zmesh.tetgen_adapter import improve_with_tetgen
 
 cdef extern from "utility.hpp" namespace "zmesh::utility":
   cdef struct MeshObject:
@@ -295,7 +296,8 @@ class Mesher:
     normals = False, 
     reduction_factor = 0, 
     max_error = None,
-    voxel_centered = False
+    voxel_centered = False,
+    tetgen_improve = None,
   ):
     """
     label: the integer id of the mesh
@@ -307,6 +309,9 @@ class Mesher:
       is set to at most one voxel distortion based on the provided resolution.
     voxel_centered: By default, the meshes produced will be centered at 0,0,0.
       If enabled, the meshes will be centered in the voxel at 0.5,0.5,0.5.
+    tetgen_improve: If provided, pass ``True``, a ``dict`` of keyword arguments,
+      a TetgenOptions instance, or a TetGen ``switches`` string to re-mesh the
+      surface using TetGen's improvement pipeline before returning the mesh.
 
     Returns: Mesh
     """
@@ -320,11 +325,15 @@ class Mesher:
       transpose=False
     )
 
-    if normals:
-      mesh = compute_normals_meshobj(mesh)
-
     mesh = _normalize_mesh(mesh, voxel_centered, physical=True, resolution=self.voxel_res)
     mesh.id = int(label)
+
+    if tetgen_improve is not None and tetgen_improve is not False:
+      mesh = improve_with_tetgen(mesh, tetgen_improve)
+
+    if normals:
+      mesh = compute_normals(mesh)
+
     return mesh
 
   @cython.binding(True)

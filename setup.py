@@ -35,6 +35,7 @@ setuptools.setup(
   define_macros=[ ("NDEBUG", 1) ],
   extras_require={
     "viewer": [ "vtk" ],
+    "tetgen": [ "tetgen>=0.7.0" ],
   },
   ext_modules=[
     setuptools.Extension(
