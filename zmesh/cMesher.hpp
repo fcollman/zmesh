@@ -24,6 +24,10 @@ class CMesher {
   }
   ~CMesher() {};
 
+  void set_interpolation(bool use_interpolation) {
+    marchingcubes_.set_interpolation(use_interpolation);
+  }
+
   void mesh(
       const LabelType* data, 
       const size_t sx, const size_t sy, const size_t sz,

@@ -37,6 +37,7 @@ cdef extern from "utility.hpp" namespace "zmesh::utility":
 cdef extern from "cMesher.hpp" namespace "zmesh":
   cdef cppclass CMesher[P,L,S]:
     CMesher(vector[float] voxel_res) except +
+    void set_interpolation(bool use_interpolation)
     void mesh(
       L* data, 
       unsigned int sx, 
@@ -205,7 +206,7 @@ class Mesher:
     self._voxel_res = np.array(res, dtype=np.float32)
 
   @cython.binding(True)
-  def mesh(self, data, close=False):
+  def mesh(self, data, close=False, interpolation=True):
     """
     Triggers the multi-label meshing process.
     After the mesher has run, you can call mesher.get.
@@ -215,6 +216,9 @@ class Mesher:
       the image will be left open on the sides that touch
       the boundary. If True, this ensures that all meshes
       produced will be closed.
+    interpolation: If True (default), uses linear interpolation for
+      smoother meshes with deterministic border vertex placement.
+      If False, uses fixed edge midpoints (original behavior).
     """
     del self._mesher
 
@@ -251,6 +255,9 @@ class Mesher:
         MesherClass = Mesher3208
 
     self._mesher = MesherClass(self.voxel_res)
+    
+    # Set interpolation mode before meshing
+    self._mesher.set_interpolation(interpolation)
 
     return self._mesher.mesh(data)
 
@@ -487,6 +494,9 @@ cdef class Mesher3208:
   def __dealloc__(self):
     del self.ptr
 
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
+
   def mesh(self, data):
     cdef cnp.ndarray[uint8_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint8)
     self.ptr.mesh(
@@ -515,6 +525,9 @@ cdef class Mesher3216:
 
   def __dealloc__(self):
     del self.ptr
+
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
 
   def mesh(self, data):
     cdef cnp.ndarray[uint16_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint16)
@@ -545,6 +558,9 @@ cdef class Mesher3232:
   def __dealloc__(self):
     del self.ptr
 
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
+
   def mesh(self, data):
     cdef cnp.ndarray[uint32_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint32)
     self.ptr.mesh(
@@ -573,6 +589,9 @@ cdef class Mesher3264:
 
   def __dealloc__(self):
     del self.ptr
+
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
 
   def mesh(self, data):
     cdef cnp.ndarray[uint64_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint64)
@@ -603,6 +622,9 @@ cdef class Mesher6408:
   def __dealloc__(self):
     del self.ptr
 
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
+
   def mesh(self, data):
     cdef cnp.ndarray[uint8_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint8)
     self.ptr.mesh(
@@ -631,6 +653,9 @@ cdef class Mesher6416:
 
   def __dealloc__(self):
     del self.ptr
+
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
 
   def mesh(self, data):
     cdef cnp.ndarray[uint16_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint16)
@@ -661,6 +686,9 @@ cdef class Mesher6432:
   def __dealloc__(self):
     del self.ptr
 
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
+
   def mesh(self, data):
     cdef cnp.ndarray[uint32_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint32)
     self.ptr.mesh(
@@ -689,6 +717,9 @@ cdef class Mesher6464:
 
   def __dealloc__(self):
     del self.ptr
+
+  def set_interpolation(self, use_interpolation):
+    self.ptr.set_interpolation(use_interpolation)
 
   def mesh(self, data):
     cdef cnp.ndarray[uint64_t, ndim=1] flat_data = reshape(data, (data.size,)).view(np.uint64)

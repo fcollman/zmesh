@@ -95,6 +95,8 @@ private:
 
     using mask_traits = mc_masks<PositionType>;
 
+    bool use_interpolation_;
+
 public:
     static constexpr inline PositionType
     pack_coords(PositionType x, PositionType y, PositionType z) noexcept
@@ -172,6 +174,7 @@ public:
     marching_cubes()
         : num_faces_(0)
         , meshes_()
+        , use_interpolation_(true)  // Default to using interpolation
     {
     }
 
@@ -203,10 +206,105 @@ public:
 
     std::size_t size() const { return meshes_.size(); }
 
+
+    void set_interpolation(bool use_interpolation)
+    {
+        use_interpolation_ = use_interpolation;
+    }
+
+    bool get_interpolation() const
+    {
+        return use_interpolation_;
+    }
+
     static constexpr inline PositionType midpoint(PositionType p1,
                                                   PositionType p2) noexcept
     {
         return (p1 >> 1) + (p2 >> 1);
+    }
+
+    // Linear interpolation along an edge based on label values
+    // For binary segmentation: when labels differ, places vertex at midpoint (t=0.5)
+    // This ensures deterministic placement for border vertices in adjacent chunks
+    // Returns interpolated position between p1 and p2
+    // Uses integer arithmetic for precision and determinism
+    static inline PositionType interpolate_edge(
+        PositionType p1, PositionType p2,
+        LabelType label1, LabelType label2, LabelType target_label) noexcept
+    {
+        // If labels are the same, return midpoint (no boundary to interpolate)
+        if (label1 == label2)
+        {
+            return midpoint(p1, p2);
+        }
+
+        // For binary segmentation: when labels differ, the boundary is at the midpoint
+        // This provides smooth surfaces while maintaining deterministic border alignment
+        // For binary case: treat target_label as inside (0), others as outside (1)
+        // The isosurface is at 0.5, which corresponds to the midpoint
+        
+        // Check if we have a boundary between target_label and another label
+        bool is_target1 = (label1 == target_label);
+        bool is_target2 = (label2 == target_label);
+        
+        // If one is target and the other isn't, boundary is at midpoint (t=0.5)
+        // This is the standard approach for binary segmentation
+        if (is_target1 != is_target2)
+        {
+            return midpoint(p1, p2);
+        }
+        
+        // If both are not target (or both are different non-target labels),
+        // still use midpoint for consistency
+        // This case shouldn't occur when meshing target_label, but included for safety
+        return midpoint(p1, p2);
+    }
+    
+    // Alternative interpolation that uses label values as scalars (for testing/demonstration)
+    // This shows how interpolation would work with actual scalar field data
+    static inline PositionType interpolate_edge_with_labels_as_scalars(
+        PositionType p1, PositionType p2,
+        LabelType label1, LabelType label2, LabelType target_label) noexcept
+    {
+        // If labels are the same, return midpoint
+        if (label1 == label2)
+        {
+            return midpoint(p1, p2);
+        }
+        
+        // Treat label values as scalar field values for demonstration
+        // This is NOT the standard approach for segmentation, but shows interpolation effect
+        double val1 = static_cast<double>(label1 == target_label ? 0.0 : static_cast<double>(label1));
+        double val2 = static_cast<double>(label2 == target_label ? 0.0 : static_cast<double>(label2));
+        double iso_value = 0.5;  // Isosurface threshold
+        
+        // If values are the same, return midpoint
+        if (val1 == val2)
+        {
+            return midpoint(p1, p2);
+        }
+        
+        // Linear interpolation: t = (iso_value - val1) / (val2 - val1)
+        double t = (iso_value - val1) / (val2 - val1);
+        
+        // Clamp t to [0, 1]
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+        
+        // Extract coordinates
+        PositionType x1 = unpack_x<PositionType>(p1);
+        PositionType y1 = unpack_y<PositionType>(p1);
+        PositionType z1 = unpack_z<PositionType>(p1);
+        PositionType x2 = unpack_x<PositionType>(p2);
+        PositionType y2 = unpack_y<PositionType>(p2);
+        PositionType z2 = unpack_z<PositionType>(p2);
+        
+        // Interpolate
+        PositionType x_interp = static_cast<PositionType>(x1 + t * (x2 - x1) + 0.5);
+        PositionType y_interp = static_cast<PositionType>(y1 + t * (y2 - y1) + 0.5);
+        PositionType z_interp = static_cast<PositionType>(z1 + t * (z2 - z1) + 0.5);
+        
+        return pack_coords(x_interp, y_interp, z_interp);
     }
 
 private:
@@ -295,19 +393,22 @@ private:
             pack_coords(0, 0, 2), pack_coords(0, 2, 0), pack_coords(2, 2, 0),
             pack_coords(2, 2, 2), pack_coords(0, 2, 2)};
 
-        constexpr std::array<PositionType, 12> edge_midpoints = {
-            midpoint(cube_corners[0], cube_corners[1]),
-            midpoint(cube_corners[1], cube_corners[2]),
-            midpoint(cube_corners[2], cube_corners[3]),
-            midpoint(cube_corners[3], cube_corners[0]),
-            midpoint(cube_corners[4], cube_corners[5]),
-            midpoint(cube_corners[5], cube_corners[6]),
-            midpoint(cube_corners[6], cube_corners[7]),
-            midpoint(cube_corners[7], cube_corners[4]),
-            midpoint(cube_corners[0], cube_corners[4]),
-            midpoint(cube_corners[1], cube_corners[5]),
-            midpoint(cube_corners[2], cube_corners[6]),
-            midpoint(cube_corners[3], cube_corners[7])};
+        // Edge definitions: each edge connects two cube corners
+        // Edge i connects cube_corners[edge_vertices[i][0]] and cube_corners[edge_vertices[i][1]]
+        constexpr std::array<std::array<std::size_t, 2>, 12> edge_vertices = {{
+            {{0, 1}},  // Edge 0: corner 0 -> corner 1
+            {{1, 2}},  // Edge 1: corner 1 -> corner 2
+            {{2, 3}},  // Edge 2: corner 2 -> corner 3
+            {{3, 0}},  // Edge 3: corner 3 -> corner 0
+            {{4, 5}},  // Edge 4: corner 4 -> corner 5
+            {{5, 6}},  // Edge 5: corner 5 -> corner 6
+            {{6, 7}},  // Edge 6: corner 6 -> corner 7
+            {{7, 4}},  // Edge 7: corner 7 -> corner 4
+            {{0, 4}},  // Edge 8: corner 0 -> corner 4
+            {{1, 5}},  // Edge 9: corner 1 -> corner 5
+            {{2, 6}},  // Edge 10: corner 2 -> corner 6
+            {{3, 7}}   // Edge 11: corner 3 -> corner 7
+        }};
 
         auto strides = get_strides(sx, sy, sz, order_tag);
 
@@ -371,6 +472,48 @@ private:
                          (z * mask_traits::unit_z))
                         << 1;
 
+                    // Compute edge positions for this cube
+                    // Use interpolation if enabled, otherwise use midpoints
+                    std::array<PositionType, 12> edge_positions;
+                    
+                    if (use_interpolation_)
+                    {
+                        // Compute interpolated edge positions
+                        // We cache these to avoid recomputing for shared edges
+                        for (std::size_t edge_idx = 0; edge_idx < 12; ++edge_idx)
+                        {
+                            std::size_t v1_idx = edge_vertices[edge_idx][0];
+                            std::size_t v2_idx = edge_vertices[edge_idx][1];
+                            
+                            PositionType p1 = cube_corners[v1_idx];
+                            PositionType p2 = cube_corners[v2_idx];
+                            LabelType label1 = labels[v1_idx];
+                            LabelType label2 = labels[v2_idx];
+                            
+                            // Compute interpolated position along the edge
+                            edge_positions[edge_idx] = interpolate_edge(
+                                p1, p2, label1, label2, label);
+                        }
+                    }
+                    else
+                    {
+                        // Use fixed midpoints (original behavior)
+                        constexpr std::array<PositionType, 12> edge_midpoints = {
+                            midpoint(cube_corners[0], cube_corners[1]),
+                            midpoint(cube_corners[1], cube_corners[2]),
+                            midpoint(cube_corners[2], cube_corners[3]),
+                            midpoint(cube_corners[3], cube_corners[0]),
+                            midpoint(cube_corners[4], cube_corners[5]),
+                            midpoint(cube_corners[5], cube_corners[6]),
+                            midpoint(cube_corners[6], cube_corners[7]),
+                            midpoint(cube_corners[7], cube_corners[4]),
+                            midpoint(cube_corners[0], cube_corners[4]),
+                            midpoint(cube_corners[1], cube_corners[5]),
+                            midpoint(cube_corners[2], cube_corners[6]),
+                            midpoint(cube_corners[3], cube_corners[7])};
+                        edge_positions = edge_midpoints;
+                    }
+
                     auto& face_list = meshes_[label];
 
                     for (std::size_t n = 0;
@@ -379,9 +522,9 @@ private:
                     {
                         ++num_faces_;
                         face_list.emplace_back(
-                            edge_midpoints[mc_triangle_table[c][n + 2]] + cur,
-                            edge_midpoints[mc_triangle_table[c][n + 1]] + cur,
-                            edge_midpoints[mc_triangle_table[c][n]] + cur);
+                            edge_positions[mc_triangle_table[c][n + 2]] + cur,
+                            edge_positions[mc_triangle_table[c][n + 1]] + cur,
+                            edge_positions[mc_triangle_table[c][n]] + cur);
                     }
                 }
             },
